@@ -1,0 +1,9 @@
+# Appfile - Configuracion global del proyecto para Fastlane
+# Documentacion: https://docs.fastlane.tools/advanced/#appfile
+
+# Ruta al archivo de service account de Google Play API (NO se commitea, esta en .gitignore)
+# En CI se decodifica desde el secret PLAY_CREDENTIALS_BASE64
+json_key_file("fastlane/google-play-credentials.json")
+
+# Application ID registrado en Google Play Console
+package_name("com.example.cicdapp")

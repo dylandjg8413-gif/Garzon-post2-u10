@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">CICDApp</string>
+    <string name="hint_number_a">Número A</string>
+    <string name="hint_number_b">Número B</string>
+    <string name="btn_add">+</string>
+    <string name="btn_subtract">−</string>
+    <string name="btn_multiply">×</string>
+    <string name="btn_divide">÷</string>
+    <string name="result_placeholder">Resultado</string>
+    <string name="result_format">Resultado: %1$.2f</string>
+    <string name="error_division">Error: División por cero</string>
+
+    <!-- Strings de la nueva home screen controlada por feature flag -->
+    <string name="new_home_badge">NUEVA EXPERIENCIA</string>
+    <string name="new_home_title">Bienvenido al nuevo CICDApp</string>
+    <string name="new_home_subtitle">Estás viendo esta pantalla porque el feature flag new_home_screen_enabled está activado en Firebase Remote Config.</string>
+</resources>

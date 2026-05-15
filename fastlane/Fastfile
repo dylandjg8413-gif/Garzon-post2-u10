@@ -1,0 +1,91 @@
+# Fastfile - Lanes de automatizacion para publicacion Android
+# Documentacion: https://docs.fastlane.tools/
+
+default_platform(:android)
+
+platform :android do
+
+  # before_all: se ejecuta antes de CUALQUIER lane.
+  # Obtiene el versionCode mas alto publicado en el track internal y lo incrementa
+  # para evitar conflictos con builds anteriores ya subidos a Play Console.
+  before_all do
+    @version_code = google_play_track_version_codes(
+      track: "internal"
+    ).max.to_i + 1
+  end
+
+  # ───────────────────────────────────────────────────────────────
+  # LANE: beta
+  # Compila el AAB firmado y lo sube a la pista "internal" de Play Console.
+  # release_status "completed" hace el build inmediatamente disponible
+  # para los testers internos sin requerir revision.
+  # ───────────────────────────────────────────────────────────────
+  desc "Distribuir build de prueba a Internal Testing"
+  lane :beta do
+    gradle(
+      task: "bundle",
+      build_type: "Release",
+      properties: {
+        "android.injected.signing.store.file"     => ENV["KEYSTORE_PATH"],
+        "android.injected.signing.store.password" => ENV["KEYSTORE_PASS"],
+        "android.injected.signing.key.alias"      => ENV["KEY_ALIAS"],
+        "android.injected.signing.key.password"   => ENV["KEY_PASS"],
+        "versionCode"                             => @version_code
+      }
+    )
+
+    upload_to_play_store(
+      track: "internal",
+      aab: lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH],
+      release_status: "completed"
+    )
+
+    # Notificacion opcional a Slack (solo si SLACK_WEBHOOK_URL esta configurado)
+    slack(
+      message: "Build #{@version_code} distribuido a Internal Testing",
+      slack_url: ENV["SLACK_WEBHOOK_URL"]
+    ) if ENV["SLACK_WEBHOOK_URL"]
+  end
+
+  # ───────────────────────────────────────────────────────────────
+  # LANE: production
+  # Publica en produccion con staged rollout al 5% de usuarios.
+  # El rollout puede aumentarse manualmente desde Play Console
+  # despues de validar metricas de crash-free users.
+  # ───────────────────────────────────────────────────────────────
+  desc "Publicar en produccion con staged rollout al 5%"
+  lane :production do
+    gradle(
+      task: "bundle",
+      build_type: "Release",
+      properties: {
+        "android.injected.signing.store.file"     => ENV["KEYSTORE_PATH"],
+        "android.injected.signing.store.password" => ENV["KEYSTORE_PASS"],
+        "android.injected.signing.key.alias"      => ENV["KEY_ALIAS"],
+        "android.injected.signing.key.password"   => ENV["KEY_PASS"],
+        "versionCode"                             => @version_code
+      }
+    )
+
+    upload_to_play_store(
+      track: "production",
+      rollout: "0.05",
+      aab: lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH]
+    )
+  end
+
+  # ───────────────────────────────────────────────────────────────
+  # LANE: promote_to_beta
+  # Promueve el ultimo build de "internal" a "beta" al 100%.
+  # No reconstruye el AAB; solo reusa el binario ya subido.
+  # ───────────────────────────────────────────────────────────────
+  desc "Promover el build actual de internal a beta"
+  lane :promote_to_beta do
+    upload_to_play_store(
+      track: "internal",
+      track_promote_to: "beta",
+      rollout: "1.0"
+    )
+  end
+
+end

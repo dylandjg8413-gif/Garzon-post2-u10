@@ -1,0 +1,41 @@
+# Archivos de firma - NUNCA deben subirse al repositorio
+*.jks
+*.keystore
+
+# Credenciales de Google Play API para Fastlane supply
+# Este archivo es la service account key descargada desde Google Cloud Console
+fastlane/google-play-credentials.json
+
+# google-services.json contiene el API key real de Firebase (NO commitear)
+# El archivo de ejemplo (google-services.json.example) si se versiona como plantilla.
+app/google-services.json
+
+# Reportes y artefactos generados por Fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots
+fastlane/test_output
+fastlane/readme.md
+
+# Archivos generados por Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Bundler (Ruby) - el Gemfile.lock SI se commitea para reproducibilidad
+.bundle/
+vendor/bundle/
+
+# Archivos de IDE
+.idea/
+*.iml
+local.properties
+
+# Archivos del sistema operativo
+.DS_Store
+Thumbs.db
+
+# Directorio de salida
+/captures
+.externalNativeBuild
+.cxx
