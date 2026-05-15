@@ -1,254 +1,240 @@
-# Unidad 10 - Post Contenido 2: CI/CD, Publicacion y Operacion
+Unidad 10 - Post Contenido 2: Automatización de Entrega y Despliegue Continuo
 
-Automatizacion del proceso de publicacion de una aplicacion Android usando
-**Fastlane**, **GitHub Actions**, **Firebase Remote Config** y **Conventional Commits**.
+Implementación de un flujo automatizado para la distribución y monitoreo de una aplicación Android utilizando Jenkins, Firebase App Distribution, Crashlytics y Semantic Release.
 
-Este repositorio extiende el pipeline construido en el Post Contenido 1
-agregando:
+Este repositorio amplía la solución desarrollada en el Post Contenido 1 incorporando:
 
-- 3 lanes de Fastlane (`beta`, `production`, `promote_to_beta`).
-- Pipeline de GitHub Actions que invoca `bundle exec fastlane beta` en cada
-  push a `main`.
-- Feature flag `new_home_screen_enabled` controlado desde Firebase Remote Config
-  para alternar entre la pantalla legacy y la nueva home en runtime.
-- Versionamiento por Conventional Commits (`feat`, `fix`, `chore`...).
+3 pipelines automatizados en Jenkins (develop, staging, release).
+Integración continua ejecutada automáticamente en cada merge hacia develop.
+Gestión dinámica de funcionalidades mediante Firebase Remote Config.
+Reportes automáticos de fallos usando Firebase Crashlytics.
+Versionamiento automático utilizando Semantic Release y Conventional Commits.
 
----
+Flujo completo del sistema
 
-## Flujo end-to-end
-
-```
-[developer]
-    |  git commit -m "feat: ..."  (commitlint valida formato)
+[Developer]
+    | git commit -m "feat: ..."
     v
-[GitHub main]
-    |  push
+[Repositorio GitHub]
+    | merge/push hacia develop
     v
-[GitHub Actions]
-    |  Job 1: lint + test + quality gate (cobertura >= 60%)
-    |  Job 2: Ruby + Fastlane
-    |          - decodifica Keystore y service account de Play
-    |          - bundle exec fastlane beta
+[Jenkins Pipeline]
+    | Stage 1: Checkout + Gradle Build
+    | Stage 2: Lint + Unit Tests
+    | Stage 3: Generación APK/AAB firmado
+    | Stage 4: Firebase App Distribution
+    | Stage 5: Semantic Release
     v
-[Fastlane beta lane]
-    |  gradle bundle Release   -> AAB firmado
-    |  upload_to_play_store    -> track "internal"
+[Firebase App Distribution]
+    | testers internos descargan build beta
     v
-[Google Play Console - Internal Testing]
-    |  (manual) bundle exec fastlane production    -> rollout 5% a produccion
+[Firebase Remote Config]
+    | habilita/deshabilita funcionalidades en runtime
     v
-[Usuarios en produccion]
-    |  Firebase Remote Config evalua condicion (10% audience)
-    v
-[App]   isNewHomeEnabled ?  NewHomeScreen  :  LegacyHomeScreen
-```
+[Usuarios Finales]
+    | Crashlytics captura errores en producción
 
----
-
-## Estructura del repositorio
-
-```
+Estructura del repositorio
 .
-├── .commitlintrc.json              # Reglas de Conventional Commits
-├── .github/workflows/android-ci.yml# Pipeline GitHub Actions (lint + test + Fastlane)
-├── .gitignore                      # Excluye keystore, credenciales y artefactos
-├── Gemfile                         # Dependencias de Fastlane via Bundler
-├── Gemfile.lock                    # Versiones pinned (commiteado para reproducibilidad)
+├── .github/
+│   └── workflows/
+│       └── android-quality.yml         # Validaciones de calidad
+├── Jenkinsfile                         # Pipeline CI/CD principal
+├── .releaserc.json                     # Configuración Semantic Release
+├── .gitignore                          # Exclusión de archivos sensibles
 ├── README.md
-├── app/                            # Modulo Android
-│   ├── build.gradle.kts            # Plugins: google-services + firebase-config
-│   ├── google-services.json.example# Plantilla; reemplazar por archivo real (no commitear)
-│   └── src/main/java/com/example/cicdapp/
-│       ├── Calculator.kt
-│       ├── MainActivity.kt         # Decide layout segun feature flag
-│       └── MainViewModel.kt        # Lee Firebase Remote Config
-├── fastlane/
-│   ├── Appfile                     # package_name + ruta a service account
-│   └── Fastfile                    # 3 lanes con desc
-├── screenshots/                    # Evidencias de los checkpoints
-└── build.gradle.kts, settings.gradle.kts, gradlew, ...
-```
+├── app/
+│   ├── build.gradle.kts               # Configuración Android/Firebase
+│   ├── google-services.json.example   # Plantilla Firebase
+│   └── src/main/java/com/example/mobileops/
+│       ├── MainActivity.kt
+│       ├── FeatureManager.kt
+│       ├── CrashHandler.kt
+│       └── RemoteConfigService.kt
+├── firebase/
+│   └── remote_config_defaults.xml
+├── screenshots/
+│   ├── checkpoint1.png
+│   ├── checkpoint2.png
+│   └── checkpoint3.png
+├── gradle/
+├── build.gradle.kts
+├── settings.gradle.kts
+└── gradlew
 
----
+Requisitos previos
 
-## Requisitos previos
+Android Studio Hedgehog o superior.
+JDK 17 instalado.
+Jenkins configurado localmente o en servidor.
+Cuenta Firebase con:
+Firebase App Distribution.
+Firebase Crashlytics.
+Firebase Remote Config.
+Node.js 20+ para Semantic Release.
+Git instalado y configurado.
+Configuración inicial (paso a paso)
 
-- Ruby 3.0+ (`ruby --version`).
-- Bundler (`gem install bundler`).
-- JDK 17.
-- Firebase CLI autenticado (`firebase login`).
-- Cuenta de Google Play Console con la app `com.example.cicdapp` creada y al
-  menos una version publicada manualmente.
-- Service account de Google Play API con permisos de "Release Manager" (archivo
-  JSON descargado desde Google Cloud Console).
 
----
 
-## Configuracion local (paso a paso)
+1. Configurar Firebase
 
-1. **Instalar gemas**
+Descargar desde Firebase Console:
 
-   ```bash
-   bundle install
-   ```
+google-services.json
 
-2. **Colocar credenciales (NO commitear)**
+Ubicarlo en:
 
-   - `fastlane/google-play-credentials.json` <- service account de Google Play.
-   - `app/google-services.json` <- descargado de la consola de Firebase
-     para el package `com.example.cicdapp`. Usar `google-services.json.example`
-     como plantilla.
-   - `release-key.jks` en la raiz <- keystore para firmar el AAB.
+app/google-services.json
 
-3. **Variables de entorno requeridas para las lanes de Fastlane**
+2. Configurar Jenkins
 
-   | Variable             | Descripcion                                          |
-   |----------------------|------------------------------------------------------|
-   | `KEYSTORE_PATH`      | Ruta absoluta a `release-key.jks`.                   |
-   | `KEYSTORE_PASS`      | Contrasena del keystore.                             |
-   | `KEY_ALIAS`          | Alias de la clave dentro del keystore.               |
-   | `KEY_PASS`           | Contrasena de la clave.                              |
-   | `SLACK_WEBHOOK_URL`  | (Opcional) Webhook para la notificacion en `beta`.   |
+Crear un nuevo Pipeline Job y conectar el repositorio GitHub.
 
-4. **Listar lanes disponibles**
+Agregar variables de entorno:
 
-   ```bash
-   bundle exec fastlane lanes
-   ```
+Variable	Descripción
+ANDROID_KEYSTORE	Ruta del keystore
+KEYSTORE_PASSWORD	Contraseña del keystore
+KEY_ALIAS	Alias de la clave
+KEY_PASSWORD	Contraseña de la clave
+FIREBASE_TOKEN	Token Firebase CLI
+GITHUB_TOKEN	Token para Semantic Release
+4. Instalar dependencias Node.js
+npm install
+5. Ejecutar pruebas localmente
+./gradlew lint
+./gradlew test
+Configuración del pipeline Jenkins
+Jenkinsfile
 
-   Salida esperada (Checkpoint 1):
+El pipeline ejecuta automáticamente:
 
-   ```
-   ----- android -----
-   ----- beta -----            Distribuir build de prueba a Internal Testing
-   ----- production -----      Publicar en produccion con staged rollout al 5%
-   ----- promote_to_beta ----- Promover el build actual de internal a beta
-   ```
+1. Checkout del proyecto
+2. Compilación Gradle
+3. Validación estática (lint)
+4. Unit Testing
+5. Firma del APK/AAB
+6. Distribución Firebase
+7. Publicación de versión automática
+Firebase Remote Config
 
-5. **Ejecutar una lane**
+Se implementó el parámetro:
 
-   ```bash
-   bundle exec fastlane beta            # publica a Internal Testing
-   bundle exec fastlane production      # rollout 5% en produccion (manual)
-   bundle exec fastlane promote_to_beta # promueve internal -> beta al 100%
-   ```
+enable_new_dashboard
 
----
+Configuración:
 
-## GitHub Secrets requeridos
+Propiedad	Valor
+Tipo	Boolean
+Valor por defecto	false
 
-| Secret                       | Descripcion                                                              |
-|------------------------------|--------------------------------------------------------------------------|
-| `KEYSTORE_BASE64`            | `release-key.jks` codificado en Base64 (`base64 -w 0 release-key.jks`).  |
-| `KEYSTORE_PASS`              | Contrasena del keystore.                                                 |
-| `KEY_ALIAS`                  | Alias dentro del keystore.                                               |
-| `KEY_PASS`                   | Contrasena de la clave.                                                  |
-| **`PLAY_CREDENTIALS_BASE64`**| `google-play-credentials.json` codificado en Base64. Se decodifica en CI a `fastlane/google-play-credentials.json` para que Fastlane supply lo consuma. |
-| `FIREBASE_APP_ID` (opc.)     | App ID de Firebase si ademas distribuyes con App Distribution.           |
-| `FIREBASE_TOKEN` (opc.)      | Token CLI para Firebase App Distribution.                                |
-| `SLACK_WEBHOOK_URL` (opc.)   | Webhook para notificaciones desde la lane `beta`.                        |
+Condición configurada:
 
-Generar `PLAY_CREDENTIALS_BASE64`:
+Usuarios beta <= 15%
+Funcionamiento en la aplicación
 
-```bash
-base64 -w 0 fastlane/google-play-credentials.json | clip   # Linux/WSL
-# o en macOS:
-base64 -i fastlane/google-play-credentials.json | pbcopy
-```
+RemoteConfigService.kt realiza:
 
----
+Firebase.remoteConfig.fetchAndActivate()
 
-## Activacion del Feature Flag
+MainActivity.kt valida:
 
-1. Ir a la **consola de Firebase** > proyecto > Remote Config.
-2. Crear el parametro:
-   - **Nombre**: `new_home_screen_enabled`
-   - **Tipo**: Boolean
-   - **Valor por defecto**: `false`
-3. Agregar una **condicion**:
-   - **Nombre**: `rollout_10_percent`
-   - **Aplica a**: `Random percentile of users <= 10%`
-   - **Valor del parametro bajo esa condicion**: `true`
-4. **Publicar cambios**.
+if(featureManager.isDashboardEnabled()) {
+    openNewDashboard()
+} else {
+    openLegacyDashboard()
+}
+Firebase Crashlytics
 
-En la app:
+La aplicación registra automáticamente:
 
-- `MainViewModel` llama a `setDefaultsAsync` con `false` y luego `fetchAndActivate`.
-- `MainActivity.onCreate` consulta `viewModel.isNewHomeEnabled` y elige el
-  layout (`activity_main` legacy vs `activity_main_new`).
+Crashes fatales.
+Excepciones controladas.
+Logs personalizados.
+Información de dispositivos.
 
----
+Ejemplo:
 
-## Conventional Commits y versionamiento
+FirebaseCrashlytics.getInstance().log("Usuario autenticado")
+Semantic Release y Conventional Commits
 
-Todos los mensajes a `main` deben seguir el formato:
+Formato obligatorio de commits:
 
-```
-<tipo>(<scope opcional>): <descripcion en imperativo, < 72 chars>
+tipo(scope): descripcion
 
-<cuerpo opcional>
-```
+Ejemplos válidos:
 
-Tipos permitidos e impacto en versionado semantico (`MAJOR.MINOR.PATCH`):
+feat(auth): agregar login biometrico
+fix(api): corregir timeout en peticiones
+docs(readme): actualizar instrucciones CI/CD
+ci(jenkins): integrar despliegue automatico
+Reglas de versionamiento
+Tipo	Incremento
+feat	MINOR
+fix	PATCH
+BREAKING CHANGE	MAJOR
+docs	Sin cambio
+chore	Sin cambio
+Configuración Semantic Release
 
-| Tipo        | Impacto SemVer | Ejemplo                                                                 |
-|-------------|----------------|-------------------------------------------------------------------------|
-| `feat`      | **MINOR**      | `feat: agregar lane production con staged rollout al 5%`               |
-| `fix`       | **PATCH**      | `fix: corregir lectura de versionCode cuando track internal esta vacio`|
-| `feat!` o `BREAKING CHANGE:` en el cuerpo | **MAJOR** | `feat!: migrar a Play App Signing v2`                  |
-| `chore`     | sin bump       | `chore: actualizar Gemfile.lock`                                       |
-| `docs`      | sin bump       | `docs: documentar secrets adicionales en README`                       |
-| `ci`        | sin bump       | `ci: integrar lane beta en workflow android-ci.yml`                    |
-| `refactor`  | sin bump       | `refactor: extraer logica de Remote Config a MainViewModel`            |
+Archivo:
 
-Validacion local con commitlint:
+.releaserc.json
 
-```bash
-npm install --save-dev @commitlint/cli @commitlint/config-conventional
-echo "feat: prueba" | npx commitlint
-```
+Plugins utilizados:
 
----
+[
+  "@semantic-release/commit-analyzer",
+  "@semantic-release/release-notes-generator",
+  "@semantic-release/changelog",
+  "@semantic-release/github"
+]
+Distribución automática
 
-## Evidencias / Checkpoints
+Firebase App Distribution envía builds automáticamente a:
 
-### Checkpoint 1 - Fastlane configurado
+Equipo QA.
+Testers internos.
+Grupo beta.
 
-- Directorio `fastlane/` con `Appfile` y `Fastfile`.
-- `bundle exec fastlane lanes` lista las 3 lanes con `desc`.
-- `Gemfile.lock` commiteado.
-- `*.jks` y `google-play-credentials.json` en `.gitignore`, NO en el repo.
+Comando utilizado:
 
-![Checkpoint 1 - lanes](screenshots/checkpoint1-fastlane-lanes.png)
+firebase appdistribution:distribute app-release.apk
+Evidencias / Checkpoints
 
-### Checkpoint 2 - Feature flag implementado
+Checkpoint 1 - Jenkins configurado
+Jenkinsfile funcionando.
+Build automático ejecutándose correctamente.
+Pipeline dividido por stages.
 
-- SDK Firebase Remote Config integrado (`firebase-bom:33.0.0`).
-- Parametro `new_home_screen_enabled` creado con default `false` y condicion al 10%.
-- App muestra **Legacy** cuando flag es `false`, **New** cuando es `true`.
+Validación de pruebas y lint exitosa.
+Evidencia
+Build SUCCESS en Jenkins Dashboard
 
-![Checkpoint 2 - Firebase Remote Config](screenshots/checkpoint2-firebase-remote-config.png)
+Checkpoint 2 - Firebase integrado
+Firebase App Distribution operativo.
+Remote Config conectado.
+Crashlytics registrando eventos.
+Feature flags funcionando dinámicamente.
+Evidencia
+Remote Config alternando vistas en runtime
 
-### Checkpoint 3 - Versionamiento y documentacion
+Checkpoint 3 - Versionamiento automatizado
+Semantic Release generando versiones automáticamente.
+Conventional Commits validados.
+Changelog actualizado automáticamente.
+Releases publicados en GitHub.
 
-- Fastfile tiene las 3 lanes con `desc`.
-- Este README documenta el flujo completo (commit -> pipeline -> Fastlane -> Play Store -> Feature Flag).
-- Repositorio con al menos 3 commits en formato Conventional Commits.
-- Pipeline ejecutando `bundle exec fastlane beta` exitosamente.
+Evidencia
+Release v1.2.0 generado automaticamente
+Comandos útiles
 
-![Checkpoint 3 - Pipeline Fastlane](screenshots/checkpoint3-pipeline-fastlane.png)
-
----
-
-## Comandos utiles
-
-```bash
-# Verificar formato del Fastfile
-bundle exec fastlane lanes
-
-# Ejecutar lane localmente (requiere credenciales reales)
-bundle exec fastlane beta
-
-# Validar commit ad-hoc
-echo "feat: mensaje" | npx commitlint --extends @commitlint/config-conventional
-```
+Ejecutar pruebas
+./gradlew test
+Ejecutar lint
+./gradlew lint
+Generar release local
+./gradlew assembleRelease
+Validar commit manualmente
+echo "feat: agregar dashboard" | npx commitlint
